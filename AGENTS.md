@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Location data goes through `LocationRepository` in src/lib/locations-store.ts (localStorage for now) so it can be swapped for Supabase without UI changes.
+- Admin mode is a temporary client-side passcode gate, not real security; remove it or replace it with real roles before launch.

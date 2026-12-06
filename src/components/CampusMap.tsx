@@ -1,30 +1,37 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { CATEGORIES, CAMPUS_CENTER, type CampusLocation } from "@/lib/locations";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { categoryById, CAMPUS_CENTER, type CampusLocation } from "@/lib/locations";
 
 interface Props {
   locations: CampusLocation[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  onMapClick: (latlng: [number, number]) => void;
+  draft: [number, number] | null;
 }
 
 function icon(loc: CampusLocation, active: boolean) {
-  const emoji = CATEGORIES.find((c) => c.id === loc.category)?.emoji ?? "📍";
+  const svg = renderToStaticMarkup(createElement(categoryById(loc.category).icon, { size: 18, strokeWidth: 2 }));
   return L.divIcon({
     className: "",
-    html: `<div class="cs-marker cs-marker-${loc.category}${active ? " is-active" : ""}"><span>${emoji}</span></div>`,
+    html: `<div class="cs-marker cs-marker-${loc.category}${active ? " is-active" : ""}"><span>${svg}</span></div>`,
     iconSize: [40, 40],
     iconAnchor: [20, 40],
   });
 }
 
-export default function CampusMap({ locations, selectedId, onSelect }: Props) {
+export default function CampusMap({ locations, selectedId, onSelect, onMapClick, draft }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
+  const draftLayer = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
     if (!el.current) return;
@@ -34,7 +41,11 @@ export default function CampusMap({ locations, selectedId, onSelect }: Props) {
       attribution: "© OpenStreetMap contributors",
       className: "cs-dark-tiles",
     }).addTo(m);
-    m.on("click", () => onSelectRef.current(null));
+    m.on("click", (e) => {
+      onSelectRef.current(null);
+      onMapClickRef.current([e.latlng.lat, e.latlng.lng]);
+    });
+    draftLayer.current = L.layerGroup().addTo(m);
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
     return () => {
@@ -61,6 +72,14 @@ export default function CampusMap({ locations, selectedId, onSelect }: Props) {
     const loc = locations.find((l) => l.id === selectedId);
     if (loc && map.current) map.current.flyTo(loc.coordinates, Math.max(map.current.getZoom(), 18), { duration: 0.6 });
   }, [selectedId, locations]);
+
+  useEffect(() => {
+    const g = draftLayer.current;
+    if (!g) return;
+    g.clearLayers();
+    if (draft)
+      L.marker(draft, { icon: L.divIcon({ className: "", html: '<div class="cs-draft"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(g);
+  }, [draft]);
 
   return <div ref={el} className="h-full w-full" data-testid="campus-map" />;
 }
