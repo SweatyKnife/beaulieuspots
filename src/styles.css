@@ -176,8 +176,7 @@
   }
 }
 
-.cs-tiles { transition: filter 0.4s ease; }
-:not(.cs-light) > .leaflet-pane .cs-tiles, .leaflet-container:not(.cs-light) .cs-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85) saturate(0.4); }
+.leaflet-container:not(.cs-light) .cs-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85) saturate(0.4); }
 .leaflet-container { background: var(--map); font-family: inherit; }
 .leaflet-control-attribution { background: oklch(0.2 0.01 220 / 0.6) !important; color: oklch(0.8 0 0) !important; font-size: 10px; }
 .leaflet-control-attribution a { color: oklch(0.85 0.05 155) !important; }
