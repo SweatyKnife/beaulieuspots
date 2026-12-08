@@ -17,7 +17,10 @@ const KEY = "beaulieu-spots:locations:v1";
 class LocalLocationRepository implements LocationRepository {
   private read(): CampusLocation[] {
     const raw = window.localStorage.getItem(KEY);
-    if (!raw) return SEED_LOCATIONS;
+    if (!raw) {
+      this.write(SEED_LOCATIONS);
+      return SEED_LOCATIONS;
+    }
     try {
       return JSON.parse(raw) as CampusLocation[];
     } catch {
@@ -51,7 +54,8 @@ class LocalLocationRepository implements LocationRepository {
 export const locationRepository: LocationRepository = new LocalLocationRepository();
 
 export function useLocations() {
-  const [locations, setLocations] = useState<CampusLocation[]>(SEED_LOCATIONS);
+  // Start empty and load from storage, so seed pins never flash over saved edits.
+  const [locations, setLocations] = useState<CampusLocation[]>([]);
   useEffect(() => {
     void locationRepository.list().then(setLocations);
   }, []);

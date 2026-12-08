@@ -10,13 +10,13 @@ export interface Category {
 }
 
 export const CATEGORIES: Category[] = [
-  { id: "poop", name: "Chill Poop Spots", tagline: "Quiet thrones, minimal foot traffic", icon: Toilet },
-  { id: "coffee", name: "Coffee Machines", tagline: "Liquid motivation, 1 € a shot", icon: Coffee },
-  { id: "vending", name: "Vending Machines", tagline: "Dinner of champions", icon: Candy },
+  { id: "poop", name: "Chill Poop Spots", tagline: "", icon: Toilet },
+  { id: "coffee", name: "Coffee Machines", tagline: "Prices start from 0,50 €", icon: Coffee },
+  { id: "vending", name: "Vending Machines", tagline: "", icon: Candy },
   { id: "chill", name: "Chill Spots", tagline: "Hide from your responsibilities", icon: Sofa },
-  { id: "charging", name: "Charging Stations", tagline: "Revive your 2% battery", icon: PlugZap },
-  { id: "water", name: "Water Fountains", tagline: "Hydrate or diedrate", icon: Droplet },
-  { id: "food", name: "Food Spots", tagline: "Fuel beyond instant noodles", icon: Utensils },
+  { id: "charging", name: "Charging Stations", tagline: "", icon: PlugZap },
+  { id: "water", name: "Water Fountains", tagline: "", icon: Droplet },
+  { id: "food", name: "Food Spots", tagline: "", icon: Utensils },
 ];
 
 export const categoryById = (id: CategoryId) => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0]!;
@@ -31,6 +31,9 @@ export interface CampusLocation {
   floor: string;
   coordinates: [number, number];
   rating: number;
+  /** Toilets only: is there toilet paper / are tampons available? */
+  toiletPaper?: boolean | undefined;
+  tampons?: boolean | undefined;
 }
 
 export type LocationInput = Omit<CampusLocation, "id" | "rating"> & { rating?: number };

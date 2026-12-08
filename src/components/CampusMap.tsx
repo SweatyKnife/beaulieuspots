@@ -1,6 +1,9 @@
+/// <reference types="leaflet.markercluster" />
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster";
+import "leaflet.markercluster/dist/MarkerCluster.css";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { categoryById, CAMPUS_CENTER, type CampusLocation } from "@/lib/locations";
@@ -11,6 +14,10 @@ interface Props {
   onSelect: (id: string | null) => void;
   onMapClick: (latlng: [number, number]) => void;
   draft: [number, number] | null;
+  user: [number, number] | null;
+  route: [number, number][] | null;
+  recenterKey: number;
+  light: boolean;
 }
 
 function icon(loc: CampusLocation, active: boolean) {
@@ -23,30 +30,40 @@ function icon(loc: CampusLocation, active: boolean) {
   });
 }
 
-export default function CampusMap({ locations, selectedId, onSelect, onMapClick, draft }: Props) {
+export default function CampusMap({ locations, selectedId, onSelect, onMapClick, draft, user, route, recenterKey, light }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
-  const layer = useRef<L.LayerGroup | null>(null);
+  const layer = useRef<L.MarkerClusterGroup | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
   const draftLayer = useRef<L.LayerGroup | null>(null);
+  const userLayer = useRef<L.LayerGroup | null>(null);
+  const routeLayer = useRef<L.LayerGroup | null>(null);
+  const tiles = useRef<L.TileLayer | null>(null);
 
   useEffect(() => {
     if (!el.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView(CAMPUS_CENTER, 17);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    tiles.current = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: "© OpenStreetMap contributors",
-      className: "cs-dark-tiles",
+      className: "cs-tiles",
     }).addTo(m);
     m.on("click", (e) => {
       onSelectRef.current(null);
       onMapClickRef.current([e.latlng.lat, e.latlng.lng]);
     });
+    routeLayer.current = L.layerGroup().addTo(m);
     draftLayer.current = L.layerGroup().addTo(m);
-    layer.current = L.layerGroup().addTo(m);
+    userLayer.current = L.layerGroup().addTo(m);
+    layer.current = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 45,
+      disableClusteringAtZoom: 18,
+      iconCreateFunction: (c) => L.divIcon({ className: "", html: `<div class="cs-cluster">${c.getChildCount()}</div>`, iconSize: [40, 40] }),
+    }).addTo(m);
     map.current = m;
     return () => {
       m.remove();
@@ -55,17 +72,21 @@ export default function CampusMap({ locations, selectedId, onSelect, onMapClick,
   }, []);
 
   useEffect(() => {
+    el.current?.classList.toggle("cs-light", light);
+  }, [light]);
+
+  useEffect(() => {
     const g = layer.current;
     if (!g) return;
     g.clearLayers();
-    for (const loc of locations) {
-      L.marker(loc.coordinates, { icon: icon(loc, loc.id === selectedId) })
-        .on("click", (e) => {
+    g.addLayers(
+      locations.map((loc) =>
+        L.marker(loc.coordinates, { icon: icon(loc, loc.id === selectedId) }).on("click", (e) => {
           L.DomEvent.stopPropagation(e);
           onSelectRef.current(loc.id);
-        })
-        .addTo(g);
-    }
+        }),
+      ),
+    );
   }, [locations, selectedId]);
 
   useEffect(() => {
@@ -80,6 +101,27 @@ export default function CampusMap({ locations, selectedId, onSelect, onMapClick,
     if (draft)
       L.marker(draft, { icon: L.divIcon({ className: "", html: '<div class="cs-draft"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(g);
   }, [draft]);
+
+  useEffect(() => {
+    const g = userLayer.current;
+    if (!g) return;
+    g.clearLayers();
+    if (user) L.marker(user, { interactive: false, icon: L.divIcon({ className: "", html: '<div class="cs-user"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(g);
+  }, [user]);
+
+  useEffect(() => {
+    if (recenterKey && user && map.current) map.current.flyTo(user, 18, { duration: 0.6 });
+  }, [recenterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const g = routeLayer.current;
+    if (!g) return;
+    g.clearLayers();
+    if (route && route.length > 1) {
+      const line = L.polyline(route, { color: "oklch(0.72 0.15 155)", weight: 6, opacity: 0.9, dashArray: "1 10", lineCap: "round" }).addTo(g);
+      map.current?.fitBounds(line.getBounds(), { padding: [80, 80] });
+    }
+  }, [route]);
 
   return <div ref={el} className="h-full w-full" data-testid="campus-map" />;
 }
