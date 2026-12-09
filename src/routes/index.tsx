@@ -4,6 +4,7 @@ import { Bookmark, Building2, Check, Footprints, Layers, LocateFixed, Lock, LogO
 import { fetchWalkingRoute, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
 import { CATEGORIES, categoryById, type CampusLocation, type CategoryId, type LocationInput } from "@/lib/locations";
 import { useLocations } from "@/lib/locations-store";
+import { catText, strings, type Lang, type Strings } from "@/lib/i18n";
 
 const CampusMap = lazy(() => import("@/components/CampusMap"));
 
@@ -41,9 +42,13 @@ function Index() {
   const [route, setRoute] = useState<(WalkingRoute & { to: string }) | null>(null);
   const [routing, setRouting] = useState(false);
   const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [lang, setLangState] = useState<Lang>("en");
+  const t = strings(lang);
+  const setLang = (l: Lang) => { localStorage.setItem("beaulieu-spots:lang", l); setLangState(l); };
 
   useEffect(() => {
     setLight(localStorage.getItem("beaulieu-spots:theme") === "light");
+    if (localStorage.getItem("beaulieu-spots:lang") === "fr") setLangState("fr");
     try { setSaved(new Set(JSON.parse(localStorage.getItem("beaulieu-spots:saved") ?? "[]") as string[])); } catch { /* ignore */ }
   }, []);
   const toggleTheme = () => setLight((v) => { localStorage.setItem("beaulieu-spots:theme", v ? "dark" : "light"); return !v; });
@@ -54,10 +59,10 @@ function Index() {
 
   const locate = (): Promise<[number, number] | null> =>
     new Promise((resolve) => {
-      if (!navigator.geolocation) { setGpsError("Location isn't supported on this device."); return resolve(null); }
+      if (!navigator.geolocation) { setGpsError(t.noGps); return resolve(null); }
       navigator.geolocation.getCurrentPosition(
         (p) => { const c: [number, number] = [p.coords.latitude, p.coords.longitude]; setUser(c); setGpsError(null); resolve(c); },
-        () => { setGpsError("Allow location access to see where you are."); resolve(null); },
+        () => { setGpsError(t.allowGps); resolve(null); },
         { enableHighAccuracy: true, timeout: 10000 },
       );
     });
@@ -72,7 +77,7 @@ function Index() {
     const from = user ?? (await locate());
     if (!from) { setRouting(false); return; }
     try { setRoute({ ...(await fetchWalkingRoute(from, loc.coordinates)), to: loc.name }); setActiveId(null); }
-    catch { setGpsError("Couldn't calculate a walking route right now."); }
+    catch { setGpsError(t.noRoute); }
     setRouting(false);
   };
 
@@ -126,11 +131,16 @@ function Index() {
             <span className="h-[2px] w-[18px] rounded-full bg-glass-foreground" />
           </span>
         </button>
-        <div className="glass pointer-events-auto grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-full py-1.5 pl-5 pr-1.5">
+        <div className="glass pointer-events-auto grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5 rounded-full py-1.5 pl-5 pr-1.5">
           <div className="min-w-0"><p className="truncate text-[15px] font-semibold tracking-tight">Beaulieu Spots</p>
           <p className="truncate text-xs text-glass-muted">
-            {selected.size === 0 ? "All locations" : `${selected.size} categor${selected.size > 1 ? "ies" : "y"}`} · {visible.length} spots
+            {selected.size === 0 ? t.allLocations : t.nCategories(selected.size)} · {visible.length} {t.spots}
           </p></div>
+        <div className="flex shrink-0 items-center rounded-full bg-white/10 p-0.5 text-[11px] font-semibold">
+          {(["en", "fr"] as const).map((l) => (
+            <button key={l} onClick={() => setLang(l)} aria-pressed={lang === l} className={`h-8 rounded-full px-2 transition ${lang === l ? "bg-primary text-primary-foreground" : "opacity-70"}`}>{l.toUpperCase()}</button>
+          ))}
+        </div>
         <button onClick={toggleTheme} aria-label={light ? "Switch to dark mode" : "Switch to light mode"} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 transition active:scale-90">
           {light ? <Moon className="h-5 w-5" strokeWidth={1.75} /> : <Sun className="h-5 w-5" strokeWidth={1.75} />}
         </button>
@@ -144,7 +154,7 @@ function Index() {
 
       {admin && !editor && (
         <p className="glass pointer-events-none absolute left-1/2 top-20 z-[500] -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-2 text-xs">
-          <Plus className="mr-1 inline h-3.5 w-3.5" />Tap the map to add a spot
+          <Plus className="mr-1 inline h-3.5 w-3.5" />{t.tapToAdd}
         </p>
       )}
 
@@ -164,8 +174,8 @@ function Index() {
         <div className="absolute inset-x-3 bottom-20 z-[550] mx-auto grid max-w-md grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-panel p-3 text-panel-foreground shadow-float">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-panel-hover text-primary"><Footprints className="h-5 w-5" strokeWidth={1.75} /></span>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{formatDuration(route.duration)} walk</p>
-            <p className="truncate text-xs text-panel-muted">{formatDistance(route.distance)} to {route.to}</p>
+            <p className="truncate text-sm font-semibold">{formatDuration(route.duration)} {t.walk}</p>
+            <p className="truncate text-xs text-panel-muted">{formatDistance(route.distance)} {t.to} {route.to}</p>
           </div>
           <button onClick={() => setRoute(null)} aria-label="End route" className="grid h-9 w-9 place-items-center rounded-full text-panel-muted hover:bg-panel-hover"><X className="h-4 w-4" /></button>
         </div>
@@ -177,6 +187,8 @@ function Index() {
           <InfoCard
             loc={active}
             admin={admin}
+            t={t}
+            catName={catText(lang, categoryById(active.category)).name}
             saved={saved.has(active.id)}
             routing={routing}
             onSave={() => toggleSaved(active.id)}
@@ -184,7 +196,7 @@ function Index() {
             onClose={() => setActiveId(null)}
             onEdit={() => setEditor({ mode: "edit", loc: active })}
             onDelete={async () => {
-              if (!window.confirm(`Delete "${active.name}"?`)) return;
+              if (!window.confirm(t.confirmDelete(active.name))) return;
               await remove(active.id);
               setActiveId(null);
             }}
@@ -198,6 +210,8 @@ function Index() {
           <LocationForm
             key={editor.mode === "edit" ? editor.loc.id : "new"}
             editor={editor}
+            t={t}
+            lang={lang}
             onCancel={() => setEditor(null)}
             onSave={async (input) => {
               const saved = editor.mode === "create" ? await create(input) : await update(editor.loc.id, input);
@@ -220,35 +234,34 @@ function Index() {
       >
         <div className="flex items-center justify-between px-5 pb-3 pt-6">
           <div>
-            <h2 className="text-xl font-semibold tracking-tight">Categories</h2>
-            <p className="text-xs text-panel-muted">Pick your survival needs</p>
+            <h2 className="text-xl font-semibold tracking-tight">{t.categories}</h2>
           </div>
           <button onClick={() => setDrawerOpen(false)} aria-label="Close categories" className="grid h-9 w-9 place-items-center rounded-full text-panel-muted hover:bg-panel-hover">
             <X className="h-5 w-5" />
           </button>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-4">
-          <Row label="All locations" tagline="Show me everything" icon={<Layers className="h-5 w-5" />} checked={selected.size === 0} onClick={() => setSelected(new Set())} />
+          <Row label={t.allLocations} tagline={t.showAll} icon={<Layers className="h-5 w-5" />} checked={selected.size === 0} onClick={() => setSelected(new Set())} />
           <div className="my-2 h-px bg-panel-hover" />
           {CATEGORIES.map((c) => (
-            <Row key={c.id} label={c.name} tagline={c.tagline} icon={<c.icon className="h-5 w-5" strokeWidth={1.75} />} checked={selected.has(c.id)} onClick={() => toggle(c.id)} />
+            <Row key={c.id} label={catText(lang, c).name} tagline={catText(lang, c).tagline} icon={<c.icon className="h-5 w-5" strokeWidth={1.75} />} checked={selected.has(c.id)} onClick={() => toggle(c.id)} />
           ))}
         </nav>
         <div className="border-t border-panel-hover p-3">
           {admin ? (
             <button onClick={() => { setAdmin(false); setEditor(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-panel-muted hover:bg-panel-hover">
-              <LogOut className="h-4 w-4" /> Exit admin mode
+              <LogOut className="h-4 w-4" /> {t.exitAdmin}
             </button>
           ) : (
             <button onClick={() => { setAskPass(true); setDrawerOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-panel-muted hover:bg-panel-hover">
-              <Lock className="h-4 w-4" /> Admin mode
+              <Lock className="h-4 w-4" /> {t.adminMode}
             </button>
           )}
-          <p className="px-3 pt-1 text-[11px] text-panel-muted">Unofficial. Not endorsed by any doyen.</p>
+          <p className="px-3 pt-1 text-[11px] text-panel-muted">{t.footer}</p>
         </div>
       </aside>
 
-      {askPass && <PasscodeDialog onClose={() => setAskPass(false)} onUnlock={() => { setAdmin(true); setAskPass(false); }} />}
+      {askPass && <PasscodeDialog t={t} onClose={() => setAskPass(false)} onUnlock={() => { setAdmin(true); setAskPass(false); }} />}
     </main>
   );
 }
@@ -272,7 +285,7 @@ function Avail({ label, value }: { label: string; value: boolean | undefined }) 
   );
 }
 
-function InfoCard({ loc, admin, saved, routing, onSave, onDirections, onClose, onEdit, onDelete }: { loc: CampusLocation; admin: boolean; saved: boolean; routing: boolean; onSave: () => void; onDirections: () => void; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
+function InfoCard({ loc, admin, t, catName, saved, routing, onSave, onDirections, onClose, onEdit, onDelete }: { loc: CampusLocation; admin: boolean; t: Strings; catName: string; saved: boolean; routing: boolean; onSave: () => void; onDirections: () => void; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
   const cat = categoryById(loc.category);
   return (
     <div className="rounded-2xl bg-panel p-3.5 text-panel-foreground shadow-float">
@@ -282,21 +295,21 @@ function InfoCard({ loc, admin, saved, routing, onSave, onDirections, onClose, o
           <h2 className="truncate text-[15px] font-semibold tracking-tight">{loc.name}</h2>
           <p className="flex items-center gap-1 text-xs text-panel-muted">
             <Star className="h-3.5 w-3.5 fill-primary text-primary" />
-            {loc.rating ? loc.rating.toFixed(1) : "New"} · {loc.building || cat.name}{loc.floor && loc.floor !== "—" ? ` · ${loc.floor}` : ""}
+            {loc.rating ? loc.rating.toFixed(1) : t.newSpot} · {loc.building || catName}{loc.floor && loc.floor !== "—" ? ` · ${loc.floor}` : ""}
           </p>
         </div>
         <button onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full text-panel-muted hover:bg-panel-hover"><X className="h-4 w-4" /></button>
       </div>
       {loc.category === "poop" && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          <Avail label="Toilet paper" value={loc.toiletPaper} />
-          <Avail label="Tampons" value={loc.tampons} />
+          <Avail label={t.toiletPaper} value={loc.toiletPaper} />
+          <Avail label={t.tampons} value={loc.tampons} />
         </div>
       )}
       {loc.description && <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-panel-muted">"{loc.description}"</p>}
       <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <button onClick={onDirections} disabled={routing} className="flex items-center justify-center gap-2 rounded-xl bg-primary py-2 text-sm font-semibold text-primary-foreground transition active:scale-[0.98] disabled:opacity-60">
-          <Navigation className="h-4 w-4" /> {routing ? "Finding route…" : "Directions"}
+          <Navigation className="h-4 w-4" /> {routing ? t.findingRoute : t.directions}
         </button>
         <button onClick={onSave} aria-label={saved ? "Unsave spot" : "Save spot"} aria-pressed={saved} className="grid h-9 w-10 place-items-center rounded-xl bg-panel-hover">
           <Bookmark className={`h-4 w-4 ${saved ? "fill-primary text-primary" : ""}`} />
@@ -304,8 +317,8 @@ function InfoCard({ loc, admin, saved, routing, onSave, onDirections, onClose, o
       </div>
       {admin && (
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <button onClick={onEdit} className="flex items-center justify-center gap-1.5 rounded-xl bg-panel-hover py-2 text-xs font-medium"><Pencil className="h-3.5 w-3.5" /> Edit</button>
-          <button onClick={onDelete} className="flex items-center justify-center gap-1.5 rounded-xl bg-destructive/15 py-2 text-xs font-medium text-destructive"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+          <button onClick={onEdit} className="flex items-center justify-center gap-1.5 rounded-xl bg-panel-hover py-2 text-xs font-medium"><Pencil className="h-3.5 w-3.5" /> {t.edit}</button>
+          <button onClick={onDelete} className="flex items-center justify-center gap-1.5 rounded-xl bg-destructive/15 py-2 text-xs font-medium text-destructive"><Trash2 className="h-3.5 w-3.5" /> {t.delete}</button>
         </div>
       )}
     </div>
@@ -314,7 +327,7 @@ function InfoCard({ loc, admin, saved, routing, onSave, onDirections, onClose, o
 
 const field = "w-full rounded-xl border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-hidden focus:border-primary focus:ring-3 focus:ring-primary/20";
 
-function LocationForm({ editor, onCancel, onSave }: { editor: Editor; onCancel: () => void; onSave: (i: LocationInput) => Promise<void> }) {
+function LocationForm({ editor, t, lang, onCancel, onSave }: { editor: Editor; t: Strings; lang: Lang; onCancel: () => void; onSave: (i: LocationInput) => Promise<void> }) {
   const init = editor.mode === "edit" ? editor.loc : null;
   const coords = editor.mode === "edit" ? editor.loc.coordinates : editor.coords;
   const [name, setName] = useState(init?.name ?? "");
@@ -339,9 +352,9 @@ function LocationForm({ editor, onCancel, onSave }: { editor: Editor; onCancel: 
     >
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">{init ? "Edit location" : "Add location"}</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">{init ? t.editLocation : t.addLocation}</h2>
           <p className="text-xs text-muted-foreground">
-            {coords[0].toFixed(5)}, {coords[1].toFixed(5)}{init ? " · tap map to move" : ""}
+            {coords[0].toFixed(5)}, {coords[1].toFixed(5)}{init ? ` · ${t.tapToMove}` : ""}
           </p>
         </div>
         <button type="button" onClick={onCancel} aria-label="Cancel" className="grid h-9 w-9 place-items-center rounded-full bg-muted text-muted-foreground hover:text-foreground">
@@ -349,11 +362,11 @@ function LocationForm({ editor, onCancel, onSave }: { editor: Editor; onCancel: 
         </button>
       </div>
       <label className="block text-xs font-medium text-muted-foreground">
-        Name
+        {t.name}
         <input required value={name} onChange={(e) => setName(e.target.value)} className={`${field} mt-1`} placeholder="e.g. The Secret Throne" />
       </label>
       <div>
-        <p className="text-xs font-medium text-muted-foreground">Category</p>
+        <p className="text-xs font-medium text-muted-foreground">{t.category}</p>
         <div className="mt-1 grid grid-cols-4 gap-1.5">
           {CATEGORIES.map((c) => (
             <button
@@ -361,29 +374,29 @@ function LocationForm({ editor, onCancel, onSave }: { editor: Editor; onCancel: 
               key={c.id}
               onClick={() => setCategory(c.id)}
               aria-pressed={category === c.id}
-              title={c.name}
-              aria-label={c.name}
+              title={catText(lang, c).name}
+              aria-label={catText(lang, c).name}
               className={`flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-[10px] leading-tight transition ${category === c.id ? "border-primary bg-accent text-accent-foreground" : "border-input text-muted-foreground hover:bg-muted"}`}
             >
               <c.icon className="h-5 w-5" strokeWidth={1.75} />
-              <span className="line-clamp-1">{c.name.split(" ").slice(-1)[0]}</span>
+              <span className="line-clamp-1">{catText(lang, c).name.split(" ").slice(lang === "fr" ? 0 : -1)[0]}</span>
             </button>
           ))}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="block text-xs font-medium text-muted-foreground">
-          Building
+          {t.building}
           <input value={building} onChange={(e) => setBuilding(e.target.value)} className={`${field} mt-1`} placeholder="Bât. 12D" />
         </label>
         <label className="block text-xs font-medium text-muted-foreground">
-          Floor
+          {t.floor}
           <input value={floor} onChange={(e) => setFloor(e.target.value)} className={`${field} mt-1`} placeholder="RDC" />
         </label>
       </div>
       {category === "poop" && (
         <div className="grid grid-cols-2 gap-2">
-          {([["Toilet paper", toiletPaper, setToiletPaper], ["Tampons", tampons, setTampons]] as const).map(([label, v, set]) => (
+          {([[t.toiletPaper, toiletPaper, setToiletPaper], [t.tampons, tampons, setTampons]] as const).map(([label, v, set]) => (
             <button type="button" key={label} onClick={() => set(!v)} aria-pressed={!!v} className={`rounded-xl border py-2 text-xs font-medium ${v ? "border-primary bg-accent text-accent-foreground" : "border-input text-muted-foreground"}`}>
               {v ? "✓ " : ""}{label}
             </button>
@@ -391,17 +404,17 @@ function LocationForm({ editor, onCancel, onSave }: { editor: Editor; onCancel: 
         </div>
       )}
       <label className="block text-xs font-medium text-muted-foreground">
-        Description
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={`${field} mt-1 resize-none`} placeholder="Why is it worth it?" />
+        {t.description}
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={`${field} mt-1 resize-none`} placeholder={t.whyWorth} />
       </label>
       <button type="submit" disabled={saving || !name.trim()} className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition active:scale-[0.98] disabled:opacity-50">
-        {saving ? "Saving…" : "Save location"}
+        {saving ? t.saving : t.saveLocation}
       </button>
     </form>
   );
 }
 
-function PasscodeDialog({ onClose, onUnlock }: { onClose: () => void; onUnlock: () => void }) {
+function PasscodeDialog({ t, onClose, onUnlock }: { t: Strings; onClose: () => void; onUnlock: () => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState(false);
   return (
@@ -417,13 +430,13 @@ function PasscodeDialog({ onClose, onUnlock }: { onClose: () => void; onUnlock: 
         }}
         className="w-full max-w-xs rounded-3xl bg-card p-5 shadow-float"
       >
-        <h2 className="text-lg font-semibold text-foreground">Admin mode</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Enter the passcode to add and edit spots.</p>
+        <h2 className="text-lg font-semibold text-foreground">{t.adminMode}</h2>
+        <p className="mt-1 text-xs text-muted-foreground">{t.passcodeHint}</p>
         <input autoFocus type="password" aria-label="Passcode" value={code} onChange={(e) => { setCode(e.target.value); setError(false); }} className={`${field} mt-3`} />
-        {error && <p className="mt-2 text-xs text-destructive">Wrong passcode.</p>}
+        {error && <p className="mt-2 text-xs text-destructive">{t.wrongPass}</p>}
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl bg-muted py-2.5 text-sm font-medium text-foreground">Cancel</button>
-          <button type="submit" className="rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground">Unlock</button>
+          <button type="button" onClick={onClose} className="rounded-xl bg-muted py-2.5 text-sm font-medium text-foreground">{t.cancel}</button>
+          <button type="submit" className="rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground">{t.unlock}</button>
         </div>
       </form>
     </div>
