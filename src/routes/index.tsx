@@ -363,7 +363,7 @@ function LocationForm({ editor, t, lang, onCancel, onSave }: { editor: Editor; t
       </div>
       <label className="block text-xs font-medium text-muted-foreground">
         {t.name}
-        <input required value={name} onChange={(e) => setName(e.target.value)} className={`${field} mt-1`} placeholder="e.g. The Secret Throne" />
+        <input required value={name} onChange={(e) => setName(e.target.value)} className={`${field} mt-1`} placeholder={lang === "fr" ? "ex. Le Trône Secret" : "e.g. The Secret Throne"} />
       </label>
       <div>
         <p className="text-xs font-medium text-muted-foreground">{t.category}</p>
