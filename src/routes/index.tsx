@@ -1,9 +1,10 @@
 import { createFileRoute, ClientOnly } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bookmark, Building2, Check, Footprints, Layers, LocateFixed, Lock, LogOut, Moon, Navigation, Pencil, Plus, ShieldCheck, Star, Sun, Trash2, X } from "lucide-react";
-import { fetchWalkingRoute, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
+import { fetchWalkingRoute, haversine, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
 import { CATEGORIES, categoryById, type CampusLocation, type CategoryId, type LocationInput } from "@/lib/locations";
 import { useLocations } from "@/lib/locations-store";
+import { timeAgo, useCommunity, type PaperStatus } from "@/lib/community-store";
 import { catText, strings, type Lang, type Strings } from "@/lib/i18n";
 
 const CampusMap = lazy(() => import("@/components/CampusMap"));
@@ -44,6 +45,7 @@ function Index() {
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [lang, setLangState] = useState<Lang>("en");
   const t = strings(lang);
+  const community = useCommunity();
   const setLang = (l: Lang) => { localStorage.setItem("beaulieu-spots:lang", l); setLangState(l); };
 
   useEffect(() => {
@@ -138,7 +140,7 @@ function Index() {
           </p></div>
         <div className="flex shrink-0 items-center rounded-full bg-white/10 p-0.5 text-[11px] font-semibold">
           {(["en", "fr"] as const).map((l) => (
-            <button key={l} onClick={() => setLang(l)} aria-pressed={lang === l} className={`h-8 rounded-full px-2 transition ${lang === l ? "bg-primary text-primary-foreground" : "opacity-70"}`}>{l.toUpperCase()}</button>
+            <button key={l} onClick={() => setLang(lang === "en" ? "fr" : "en")} aria-label={lang === "en" ? "Passer en français" : "Switch to English"} className={`h-8 rounded-full px-2 transition ${lang === l ? "bg-primary text-primary-foreground" : "opacity-70"}`}>{l.toUpperCase()}</button>
           ))}
         </div>
         <button onClick={toggleTheme} aria-label={light ? "Switch to dark mode" : "Switch to light mode"} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 transition active:scale-90">
@@ -190,6 +192,14 @@ function Index() {
             t={t}
             catName={catText(lang, categoryById(active.category)).name}
             saved={saved.has(active.id)}
+            lang={lang}
+            distance={user ? haversine(user, active.coordinates) : null}
+            paper={community.status[active.id]}
+            votes={community.votes[active.id] ?? 0}
+            voted={community.mine.has(active.id)}
+            mostLegit={(community.votes[active.id] ?? 0) > 0 && Object.values(community.votes).every((v) => v <= (community.votes[active.id] ?? 0))}
+            onPaper={(s) => community.reportPaper(active.id, s)}
+            onVote={() => community.toggleVote(active.id)}
             routing={routing}
             onSave={() => toggleSaved(active.id)}
             onDirections={() => void directions(active)}
@@ -285,7 +295,7 @@ function Avail({ label, value }: { label: string; value: boolean | undefined }) 
   );
 }
 
-function InfoCard({ loc, admin, t, catName, saved, routing, onSave, onDirections, onClose, onEdit, onDelete }: { loc: CampusLocation; admin: boolean; t: Strings; catName: string; saved: boolean; routing: boolean; onSave: () => void; onDirections: () => void; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
+function InfoCard({ loc, admin, t, catName, saved, lang, distance, paper, votes, voted, mostLegit, onPaper, onVote, routing, onSave, onDirections, onClose, onEdit, onDelete }: { loc: CampusLocation; admin: boolean; t: Strings; catName: string; saved: boolean; lang: Lang; distance: number | null; paper: PaperStatus | undefined; votes: number; voted: boolean; mostLegit: boolean; onPaper: (stocked: boolean) => void; onVote: () => void; routing: boolean; onSave: () => void; onDirections: () => void; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
   const cat = categoryById(loc.category);
   return (
     <div className="rounded-2xl bg-panel p-3.5 text-panel-foreground shadow-float">
@@ -297,6 +307,12 @@ function InfoCard({ loc, admin, t, catName, saved, routing, onSave, onDirections
             <Star className="h-3.5 w-3.5 fill-primary text-primary" />
             {loc.rating ? loc.rating.toFixed(1) : t.newSpot} · {loc.building || catName}{loc.floor && loc.floor !== "—" ? ` · ${loc.floor}` : ""}
           </p>
+          {(distance !== null || mostLegit) && (
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+              {distance !== null && <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-primary"><Footprints className="h-3 w-3" />{formatDistance(distance)} {t.fromYou} · {formatDuration(distance / (5000 / 3600))}</span>}
+              {mostLegit && <span className="rounded-full bg-panel-hover px-2 py-0.5">🏆 {t.mostLegit}</span>}
+            </p>
+          )}
         </div>
         <button onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full text-panel-muted hover:bg-panel-hover"><X className="h-4 w-4" /></button>
       </div>
@@ -306,14 +322,24 @@ function InfoCard({ loc, admin, t, catName, saved, routing, onSave, onDirections
           <Avail label={t.tampons} value={loc.tampons} />
         </div>
       )}
+      {loc.category === "poop" && (
+        <div className="mt-2.5 rounded-xl bg-panel-hover p-2">
+          <p className="text-[11px] text-panel-muted">{paper ? t.lastConfirmed(paper.stocked, timeAgo(paper.at, Date.now(), lang)) : t.noReports}</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+            <button onClick={() => onPaper(true)} className="rounded-lg bg-primary/15 py-1.5 text-xs font-medium text-primary active:scale-95">🚽 {t.stillStocked}</button>
+            <button onClick={() => onPaper(false)} className="rounded-lg bg-destructive/15 py-1.5 text-xs font-medium text-destructive active:scale-95">❌ {t.outOfPaper}</button>
+          </div>
+        </div>
+      )}
       {loc.description && <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-panel-muted">"{loc.description}"</p>}
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
         <button onClick={onDirections} disabled={routing} className="flex items-center justify-center gap-2 rounded-xl bg-primary py-2 text-sm font-semibold text-primary-foreground transition active:scale-[0.98] disabled:opacity-60">
           <Navigation className="h-4 w-4" /> {routing ? t.findingRoute : t.directions}
         </button>
         <button onClick={onSave} aria-label={saved ? "Unsave spot" : "Save spot"} aria-pressed={saved} className="grid h-9 w-10 place-items-center rounded-xl bg-panel-hover">
           <Bookmark className={`h-4 w-4 ${saved ? "fill-primary text-primary" : ""}`} />
         </button>
+        <button onClick={onVote} aria-label={t.legit} aria-pressed={voted} title={t.legit} className={`flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold ${voted ? "bg-primary text-primary-foreground" : "bg-panel-hover"}`}>👍 {votes}</button>
       </div>
       {admin && (
         <div className="mt-2 grid grid-cols-2 gap-2">
