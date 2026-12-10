@@ -1,77 +1,44 @@
-import { useCallback, useEffect, useState } from "react";
-import { SEED_LOCATIONS, type CampusLocation, type LocationInput } from "./locations";
+import { useCallback, useEffect } from 'react';
+import { useServerFn } from '@tanstack/react-start';
+import { queryOptions, useSuspenseQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { listLocations, writeLocation } from './locations.functions';
+import type { CampusLocation, LocationInput } from './locations';
 
-/**
- * Storage boundary. Swap LocalLocationRepository for a Supabase-backed
- * implementation later; the UI only talks to this interface.
- */
 export interface LocationRepository {
   list(): Promise<CampusLocation[]>;
-  create(input: LocationInput): Promise<CampusLocation>;
-  update(id: string, input: LocationInput): Promise<CampusLocation>;
-  remove(id: string): Promise<void>;
+  create(input: LocationInput, code: string): Promise<CampusLocation>;
+  update(id: string, input: LocationInput, code: string): Promise<CampusLocation>;
+  remove(id: string, code: string): Promise<void>;
 }
+export const locationsQueryOptions = queryOptions({ queryKey: ['locations'], queryFn: () => listLocations(), staleTime: 10000 });
 
-const KEY = "beaulieu-spots:locations:v1";
-
-class LocalLocationRepository implements LocationRepository {
-  private read(): CampusLocation[] {
-    const raw = window.localStorage.getItem(KEY);
-    if (!raw) {
-      this.write(SEED_LOCATIONS);
-      return SEED_LOCATIONS;
-    }
-    try {
-      return JSON.parse(raw) as CampusLocation[];
-    } catch {
-      return SEED_LOCATIONS;
-    }
-  }
-  private write(all: CampusLocation[]) {
-    window.localStorage.setItem(KEY, JSON.stringify(all));
-  }
-  async list() {
-    return this.read();
-  }
-  async create(input: LocationInput) {
-    const loc: CampusLocation = { rating: 0, ...input, id: crypto.randomUUID() };
-    this.write([...this.read(), loc]);
-    return loc;
-  }
-  async update(id: string, input: LocationInput) {
-    const all = this.read();
-    const prev = all.find((l) => l.id === id);
-    if (!prev) throw new Error("Location not found");
-    const next = { ...prev, ...input };
-    this.write(all.map((l) => (l.id === id ? next : l)));
-    return next;
-  }
-  async remove(id: string) {
-    this.write(this.read().filter((l) => l.id !== id));
-  }
-}
-
-export const locationRepository: LocationRepository = new LocalLocationRepository();
-
-export function useLocations() {
-  // Start empty and load from storage, so seed pins never flash over saved edits.
-  const [locations, setLocations] = useState<CampusLocation[]>([]);
+export function useLocations(code: string) {
+  const queryClient = useQueryClient();
+  const { data: locations } = useSuspenseQuery(locationsQueryOptions);
+  const write = useServerFn(writeLocation);
+  const repository: LocationRepository = {
+    list: () => listLocations(),
+    create: async (input, passcode) => { const row = await write({ data: { action: 'create', input, code: passcode } }); if (!row) throw new Error('Save failed'); return row; },
+    update: async (id, input, passcode) => { const row = await write({ data: { action: 'update', id, input, code: passcode } }); if (!row) throw new Error('Save failed'); return row; },
+    remove: async (id, passcode) => { await write({ data: { action: 'delete', id, code: passcode } }); },
+  };
   useEffect(() => {
-    void locationRepository.list().then(setLocations);
-  }, []);
-  const create = useCallback(async (i: LocationInput) => {
-    const l = await locationRepository.create(i);
-    setLocations((p) => [...p, l]);
-    return l;
-  }, []);
-  const update = useCallback(async (id: string, i: LocationInput) => {
-    const l = await locationRepository.update(id, i);
-    setLocations((p) => p.map((x) => (x.id === id ? l : x)));
-    return l;
-  }, []);
-  const remove = useCallback(async (id: string) => {
-    await locationRepository.remove(id);
-    setLocations((p) => p.filter((x) => x.id !== id));
-  }, []);
-  return { locations, create, update, remove };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => { clearTimeout(timer); timer = setTimeout(() => { void queryClient.invalidateQueries({ queryKey: ['locations'] }); }, 150); };
+    const channel = supabase.channel(`locations-${crypto.randomUUID()}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'locations' }, refresh)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'locations' }, refresh)
+      .subscribe((status) => { if (status === 'SUBSCRIBED') refresh(); });
+    // Deleted rows cannot be filtered by Realtime; refresh on focus and periodically too.
+    const interval = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => { clearTimeout(timer); clearInterval(interval); window.removeEventListener('focus', refresh); void supabase.removeChannel(channel); };
+  }, [queryClient]);
+  const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: ['locations'] }), [queryClient]);
+  return { locations,
+    create: async (input: LocationInput) => { const row = await repository.create(input, code); await refresh(); return row; },
+    update: async (id: string, input: LocationInput) => { const row = await repository.update(id, input, code); await refresh(); return row; },
+    remove: async (id: string) => { await repository.remove(id, code); await refresh(); },
+  };
 }

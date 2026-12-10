@@ -11,3 +11,19 @@ import { test as t2, expect as e2 } from "vitest";
 t2("haversine ~111 m per 0.001 deg latitude", () => {
   e2(Math.round(haversine([48.1, -1.6], [48.101, -1.6]))).toBe(111);
 });
+
+import { afterEach, vi } from 'vitest';
+import { fetchWalkingRoute } from '@/lib/routing';
+afterEach(() => vi.unstubAllGlobals());
+it('uses the foot route geometry in latitude-longitude order and a 5 km/h estimate', async () => {
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ routes: [{ distance: 500, geometry: { coordinates: [[-1.6385, 48.1158], [-1.6392, 48.1164]] } }] }) });
+  vi.stubGlobal('fetch', request);
+  const route = await fetchWalkingRoute([48.1158, -1.6385], [48.1164, -1.6392]);
+  expect(request.mock.calls[0]?.[0]).toContain('/routed-foot/route/v1/foot/');
+  expect(route.path).toEqual([[48.1158, -1.6385], [48.1164, -1.6392]]);
+  expect(route.distance).toBe(500); expect(route.duration).toBe(360);
+});
+it('rejects an unavailable route instead of drawing a false straight-line path', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ routes: [] }) }));
+  await expect(fetchWalkingRoute([48.1158, -1.6385], [48.1164, -1.6392])).rejects.toThrow('No route found');
+});

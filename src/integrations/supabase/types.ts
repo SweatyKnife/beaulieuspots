@@ -14,13 +14,128 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      locations: {
+        Row: {
+          building: string
+          category: string
+          created_at: string
+          description: string
+          floor: string
+          id: string
+          lat: number
+          lng: number
+          name: string
+          rating: number | null
+          tampons: boolean | null
+          toilet_paper: boolean | null
+          upvotes: number
+        }
+        ComputedFields: never
+        Insert: {
+          building?: string
+          category: string
+          created_at?: string
+          description?: string
+          floor?: string
+          id?: string
+          lat: number
+          lng: number
+          name: string
+          rating?: number | null
+          tampons?: boolean | null
+          toilet_paper?: boolean | null
+          upvotes?: number
+        }
+        Update: {
+          building?: string
+          category?: string
+          created_at?: string
+          description?: string
+          floor?: string
+          id?: string
+          lat?: number
+          lng?: number
+          name?: string
+          rating?: number | null
+          tampons?: boolean | null
+          toilet_paper?: boolean | null
+          upvotes?: number
+        }
+        Relationships: []
+      }
+      paper_reports: {
+        Row: {
+          created_at: string
+          id: string
+          location_id: string
+          status: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          location_id: string
+          status: boolean
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          location_id?: string
+          status?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paper_reports_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      votes: {
+        Row: {
+          created_at: string
+          id: string
+          location_id: string
+          voter_key: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          location_id: string
+          voter_key: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          location_id?: string
+          voter_key?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "votes_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      latest_paper_reports: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          location_id: string
+          status: boolean
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

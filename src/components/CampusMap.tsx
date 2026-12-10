@@ -112,14 +112,14 @@ export default function CampusMap({ locations, selectedId, onSelect, onMapClick,
 
   useEffect(() => {
     if (recenterKey && user && map.current) map.current.flyTo(user, 18, { duration: 0.6 });
-  }, [recenterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recenterKey, user]);
 
   useEffect(() => {
     const g = routeLayer.current;
     if (!g) return;
     g.clearLayers();
     if (route && route.length > 1) {
-      const line = L.polyline(route, { color: "oklch(0.72 0.15 155)", weight: 6, opacity: 0.9, dashArray: "1 10", lineCap: "round" }).addTo(g);
+      const line = L.polyline(route, { color: "var(--primary)", weight: 6, opacity: 0.95, lineCap: "round" }).addTo(g);
       map.current?.fitBounds(line.getBounds(), { padding: [80, 80] });
     }
   }, [route]);

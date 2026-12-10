@@ -1,18 +1,21 @@
+import { useServerFn } from "@tanstack/react-start";
+import { Button } from "@/components/ui/button";
+import { unlockAdmin } from "@/lib/locations.functions";
+import { requestWalkingRoute } from "@/lib/routing.functions";
 import { createFileRoute, ClientOnly } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Bookmark, Building2, Check, Footprints, Layers, LocateFixed, Lock, LogOut, Moon, Navigation, Pencil, Plus, ShieldCheck, Star, Sun, Trash2, X } from "lucide-react";
-import { fetchWalkingRoute, haversine, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
+import { Bookmark, Building2, Check, CheckCircle2, CircleAlert, ThumbsUp, Trophy, Footprints, Layers, LocateFixed, Lock, LogOut, Moon, Navigation, Pencil, Plus, ShieldCheck, Star, Sun, Trash2, X } from "lucide-react";
+import { haversine, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
 import { CATEGORIES, categoryById, type CampusLocation, type CategoryId, type LocationInput } from "@/lib/locations";
-import { useLocations } from "@/lib/locations-store";
+import { locationsQueryOptions, useLocations } from "@/lib/locations-store";
 import { timeAgo, useCommunity, type PaperStatus } from "@/lib/community-store";
 import { catText, strings, type Lang, type Strings } from "@/lib/i18n";
 
 const CampusMap = lazy(() => import("@/components/CampusMap"));
 
-// Temporary client-side gate until real admin accounts exist.
-const ADMIN_PASSCODE = "beaulieu";
 
 export const Route = createFileRoute("/")({
+  loader: ({ context }) => context.queryClient.ensureQueryData(locationsQueryOptions),
   head: () => ({
     meta: [
       { title: "Beaulieu Spots — unofficial Campus de Beaulieu guide" },
@@ -29,7 +32,9 @@ export const Route = createFileRoute("/")({
 type Editor = { mode: "create"; coords: [number, number] } | { mode: "edit"; loc: CampusLocation };
 
 function Index() {
-  const { locations, create, update, remove } = useLocations();
+  const [adminCode, setAdminCode] = useState("");
+  const { locations, create, update, remove } = useLocations(adminCode);
+  const getWalkingRoute = useServerFn(requestWalkingRoute);
   const [selected, setSelected] = useState<Set<CategoryId>>(new Set());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -45,7 +50,7 @@ function Index() {
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [lang, setLangState] = useState<Lang>("en");
   const t = strings(lang);
-  const community = useCommunity();
+  const community = useCommunity(locations, activeId);
   const setLang = (l: Lang) => { localStorage.setItem("beaulieu-spots:lang", l); setLangState(l); };
 
   useEffect(() => {
@@ -64,8 +69,8 @@ function Index() {
       if (!navigator.geolocation) { setGpsError(t.noGps); return resolve(null); }
       navigator.geolocation.getCurrentPosition(
         (p) => { const c: [number, number] = [p.coords.latitude, p.coords.longitude]; setUser(c); setGpsError(null); resolve(c); },
-        () => { setGpsError(t.allowGps); resolve(null); },
-        { enableHighAccuracy: true, timeout: 10000 },
+        (error) => { setGpsError(error.code === 1 ? t.allowGps : t.gpsUnavailable); resolve(null); },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
       );
     });
   useEffect(() => {
@@ -76,11 +81,16 @@ function Index() {
 
   const directions = async (loc: CampusLocation) => {
     setRouting(true);
-    const from = user ?? (await locate());
+    setGpsError(null);
+    setRoute(null);
+    const from = await locate();
     if (!from) { setRouting(false); return; }
-    try { setRoute({ ...(await fetchWalkingRoute(from, loc.coordinates)), to: loc.name }); setActiveId(null); }
-    catch { setGpsError(t.noRoute); }
-    setRouting(false);
+    try {
+      const result = await getWalkingRoute({ data: { from, to: loc.coordinates } });
+      if (!result.route) { setGpsError(t.noRoute); return; }
+      setRoute({ ...result.route, to: loc.name }); setActiveId(null);
+    } catch { setGpsError(t.noRoute); }
+    finally { setRouting(false); }
   };
 
   const visible = useMemo(
@@ -161,7 +171,7 @@ function Index() {
       )}
 
       <button
-        onClick={() => { void locate(); setRecenterKey((k) => k + 1); }}
+        onClick={async () => { const position = await locate(); if (position) setRecenterKey((k) => k + 1); }}
         aria-label="Center on my location"
         className={`glass absolute bottom-6 right-4 z-[500] grid h-12 w-12 place-items-center rounded-full transition active:scale-90 ${editor ? "pointer-events-none opacity-0" : ""}`}
       >
@@ -198,8 +208,8 @@ function Index() {
             votes={community.votes[active.id] ?? 0}
             voted={community.mine.has(active.id)}
             mostLegit={(community.votes[active.id] ?? 0) > 0 && Object.values(community.votes).every((v) => v <= (community.votes[active.id] ?? 0))}
-            onPaper={(s) => community.reportPaper(active.id, s)}
-            onVote={() => community.toggleVote(active.id)}
+            onPaper={(s) => community.reportPaper(active.id, s).catch(() => setGpsError(t.syncError))}
+            onVote={() => community.toggleVote(active.id).catch(() => setGpsError(t.syncError))}
             routing={routing}
             onSave={() => toggleSaved(active.id)}
             onDirections={() => void directions(active)}
@@ -207,8 +217,8 @@ function Index() {
             onEdit={() => setEditor({ mode: "edit", loc: active })}
             onDelete={async () => {
               if (!window.confirm(t.confirmDelete(active.name))) return;
-              await remove(active.id);
-              setActiveId(null);
+              try { await remove(active.id); setActiveId(null); }
+              catch { setGpsError(t.syncError); }
             }}
           />
         )}
@@ -259,7 +269,7 @@ function Index() {
         </nav>
         <div className="border-t border-panel-hover p-3">
           {admin ? (
-            <button onClick={() => { setAdmin(false); setEditor(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-panel-muted hover:bg-panel-hover">
+            <button onClick={() => { setAdmin(false); setAdminCode(""); setEditor(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-panel-muted hover:bg-panel-hover">
               <LogOut className="h-4 w-4" /> {t.exitAdmin}
             </button>
           ) : (
@@ -271,7 +281,7 @@ function Index() {
         </div>
       </aside>
 
-      {askPass && <PasscodeDialog t={t} onClose={() => setAskPass(false)} onUnlock={() => { setAdmin(true); setAskPass(false); }} />}
+      {askPass && <PasscodeDialog t={t} onClose={() => setAskPass(false)} onUnlock={(code) => { setAdminCode(code); setAdmin(true); setAskPass(false); }} />}
     </main>
   );
 }
@@ -295,8 +305,14 @@ function Avail({ label, value }: { label: string; value: boolean | undefined }) 
   );
 }
 
-function InfoCard({ loc, admin, t, catName, saved, lang, distance, paper, votes, voted, mostLegit, onPaper, onVote, routing, onSave, onDirections, onClose, onEdit, onDelete }: { loc: CampusLocation; admin: boolean; t: Strings; catName: string; saved: boolean; lang: Lang; distance: number | null; paper: PaperStatus | undefined; votes: number; voted: boolean; mostLegit: boolean; onPaper: (stocked: boolean) => void; onVote: () => void; routing: boolean; onSave: () => void; onDirections: () => void; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
+function InfoCard({ loc, admin, t, catName, saved, lang, distance, paper, votes, voted, mostLegit, onPaper, onVote, routing, onSave, onDirections, onClose, onEdit, onDelete }: { loc: CampusLocation; admin: boolean; t: Strings; catName: string; saved: boolean; lang: Lang; distance: number | null; paper: PaperStatus | undefined; votes: number; voted: boolean; mostLegit: boolean; onPaper: (stocked: boolean) => Promise<void>; onVote: () => Promise<void>; routing: boolean; onSave: () => void; onDirections: () => void; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
   const cat = categoryById(loc.category);
+  const [communityBusy, setCommunityBusy] = useState(false);
+  const submitCommunity = async (action: () => Promise<void>) => {
+    if (communityBusy) return;
+    setCommunityBusy(true);
+    try { await action(); } finally { setCommunityBusy(false); }
+  };
   return (
     <div className="rounded-2xl bg-panel p-3.5 text-panel-foreground shadow-float">
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
@@ -310,7 +326,7 @@ function InfoCard({ loc, admin, t, catName, saved, lang, distance, paper, votes,
           {(distance !== null || mostLegit) && (
             <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
               {distance !== null && <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-primary"><Footprints className="h-3 w-3" />{formatDistance(distance)} {t.fromYou} · {formatDuration(distance / (5000 / 3600))}</span>}
-              {mostLegit && <span className="rounded-full bg-panel-hover px-2 py-0.5">🏆 {t.mostLegit}</span>}
+              {mostLegit && <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-primary"><Trophy className="h-3 w-3" strokeWidth={1.75} />{t.mostLegit}</span>}
             </p>
           )}
         </div>
@@ -326,8 +342,8 @@ function InfoCard({ loc, admin, t, catName, saved, lang, distance, paper, votes,
         <div className="mt-2.5 rounded-xl bg-panel-hover p-2">
           <p className="text-[11px] text-panel-muted">{paper ? t.lastConfirmed(paper.stocked, timeAgo(paper.at, Date.now(), lang)) : t.noReports}</p>
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-            <button onClick={() => onPaper(true)} className="rounded-lg bg-primary/15 py-1.5 text-xs font-medium text-primary active:scale-95">🚽 {t.stillStocked}</button>
-            <button onClick={() => onPaper(false)} className="rounded-lg bg-destructive/15 py-1.5 text-xs font-medium text-destructive active:scale-95">❌ {t.outOfPaper}</button>
+            <Button variant="ghost" disabled={communityBusy} onClick={() => void submitCommunity(() => onPaper(true))} className="h-auto gap-1 rounded-lg bg-primary/15 py-1.5 text-xs font-medium text-primary active:scale-95"><CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />{t.stillStocked}</Button>
+            <Button variant="ghost" disabled={communityBusy} onClick={() => void submitCommunity(() => onPaper(false))} className="h-auto gap-1 rounded-lg bg-primary/15 py-1.5 text-xs font-medium text-primary active:scale-95"><CircleAlert className="h-3.5 w-3.5" strokeWidth={1.75} />{t.outOfPaper}</Button>
           </div>
         </div>
       )}
@@ -339,7 +355,7 @@ function InfoCard({ loc, admin, t, catName, saved, lang, distance, paper, votes,
         <button onClick={onSave} aria-label={saved ? "Unsave spot" : "Save spot"} aria-pressed={saved} className="grid h-9 w-10 place-items-center rounded-xl bg-panel-hover">
           <Bookmark className={`h-4 w-4 ${saved ? "fill-primary text-primary" : ""}`} />
         </button>
-        <button onClick={onVote} aria-label={t.legit} aria-pressed={voted} title={t.legit} className={`flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold ${voted ? "bg-primary text-primary-foreground" : "bg-panel-hover"}`}>👍 {votes}</button>
+        <Button variant="ghost" disabled={voted || communityBusy} onClick={() => void submitCommunity(onVote)} aria-label={t.legit} aria-pressed={voted} title={t.legit} className={`flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-primary ${voted ? "bg-primary/15" : "bg-panel-hover"}`}><ThumbsUp className={`h-4 w-4 ${voted ? "fill-primary/20" : ""}`} strokeWidth={1.75} />{votes}</Button>
       </div>
       {admin && (
         <div className="mt-2 grid grid-cols-2 gap-2">
@@ -362,6 +378,7 @@ function LocationForm({ editor, t, lang, onCancel, onSave }: { editor: Editor; t
   const [floor, setFloor] = useState(init?.floor ?? "");
   const [description, setDescription] = useState(init?.description ?? "");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [toiletPaper, setToiletPaper] = useState<boolean | undefined>(init?.toiletPaper);
   const [tampons, setTampons] = useState<boolean | undefined>(init?.tampons);
 
@@ -371,8 +388,10 @@ function LocationForm({ editor, t, lang, onCancel, onSave }: { editor: Editor; t
         e.preventDefault();
         if (!name.trim()) return;
         setSaving(true);
-        await onSave({ name: name.trim(), category, building: building.trim(), floor: floor.trim(), description: description.trim(), coordinates: coords, ...(category === "poop" ? { toiletPaper, tampons } : {}), ...(init ? { rating: init.rating } : {}) });
-        setSaving(false);
+        setSaveError(false);
+        try { await onSave({ name: name.trim(), category, building: building.trim(), floor: floor.trim(), description: description.trim(), coordinates: coords, ...(category === "poop" ? { ...(toiletPaper === undefined ? {} : { toiletPaper }), ...(tampons === undefined ? {} : { tampons }) } : {}), ...(init ? { rating: init.rating } : {}) }); }
+        catch { setSaveError(true); }
+        finally { setSaving(false); }
       }}
       className="space-y-3"
     >
@@ -433,6 +452,7 @@ function LocationForm({ editor, t, lang, onCancel, onSave }: { editor: Editor; t
         {t.description}
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={`${field} mt-1 resize-none`} placeholder={t.whyWorth} />
       </label>
+      {saveError && <p role="alert" className="text-xs text-destructive">{t.syncError}</p>}
       <button type="submit" disabled={saving || !name.trim()} className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition active:scale-[0.98] disabled:opacity-50">
         {saving ? t.saving : t.saveLocation}
       </button>
@@ -440,19 +460,23 @@ function LocationForm({ editor, t, lang, onCancel, onSave }: { editor: Editor; t
   );
 }
 
-function PasscodeDialog({ t, onClose, onUnlock }: { t: Strings; onClose: () => void; onUnlock: () => void }) {
+function PasscodeDialog({ t, onClose, onUnlock }: { t: Strings; onClose: () => void; onUnlock: (code: string) => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const verify = useServerFn(unlockAdmin);
   return (
     <div className="absolute inset-0 z-[900] grid place-items-center bg-map/60 p-6 backdrop-blur-sm" onClick={onClose}>
       <form
         role="dialog"
         aria-label="Admin passcode"
         onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          if (code === ADMIN_PASSCODE) onUnlock();
-          else setError(true);
+          setUnlocking(true);
+          try { const result = await verify({ data: { code } }); if (result.ok) onUnlock(code); else setError(true); }
+          catch { setError(true); }
+          finally { setUnlocking(false); }
         }}
         className="w-full max-w-xs rounded-3xl bg-card p-5 shadow-float"
       >
@@ -462,7 +486,7 @@ function PasscodeDialog({ t, onClose, onUnlock }: { t: Strings; onClose: () => v
         {error && <p className="mt-2 text-xs text-destructive">{t.wrongPass}</p>}
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button type="button" onClick={onClose} className="rounded-xl bg-muted py-2.5 text-sm font-medium text-foreground">{t.cancel}</button>
-          <button type="submit" className="rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground">{t.unlock}</button>
+          <button type="submit" disabled={unlocking} className="rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground">{unlocking ? t.saving : t.unlock}</button>
         </div>
       </form>
     </div>

@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796918677648,
+      "tag": "0000_shared_campus_spots",
+      "breakpoints": true
+    }
+  ]
 }

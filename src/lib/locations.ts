@@ -19,7 +19,7 @@ export const CATEGORIES: Category[] = [
   { id: "food", name: "Food Spots", tagline: "", icon: Utensils },
 ];
 
-export const categoryById = (id: CategoryId) => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0]!;
+export const categoryById = (id: CategoryId) => CATEGORIES.find((c) => c.id === id) ?? { id: "poop" as const, name: "Chill Poop Spots", tagline: "", icon: Toilet };
 
 /** Mirrors the future Supabase `locations` table (snake_case columns map 1:1). */
 export interface CampusLocation {
@@ -31,6 +31,7 @@ export interface CampusLocation {
   floor: string;
   coordinates: [number, number];
   rating: number;
+  upvotes?: number;
   /** Toilets only: is there toilet paper / are tampons available? */
   toiletPaper?: boolean | undefined;
   tampons?: boolean | undefined;
