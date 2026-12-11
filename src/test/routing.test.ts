@@ -14,12 +14,17 @@ t2("haversine ~111 m per 0.001 deg latitude", () => {
 
 import { afterEach, vi } from 'vitest';
 import { fetchWalkingRoute } from '@/lib/routing';
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 it('uses the foot route geometry in latitude-longitude order and a 5 km/h estimate', async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
   const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ routes: [{ distance: 500, geometry: { coordinates: [[-1.6385, 48.1158], [-1.6392, 48.1164]] } }] }) });
   vi.stubGlobal('fetch', request);
   const route = await fetchWalkingRoute([48.1158, -1.6385], [48.1164, -1.6392]);
   expect(request.mock.calls[0]?.[0]).toContain('/routed-foot/route/v1/foot/');
+  expect(timeout).toHaveBeenCalledWith(15000);
   expect(route.path).toEqual([[48.1158, -1.6385], [48.1164, -1.6392]]);
   expect(route.distance).toBe(500); expect(route.duration).toBe(360);
 });

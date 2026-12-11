@@ -25,7 +25,7 @@ const sameHost = (origin: string, request: Request) => {
   try {
     const host = new URL(origin).host;
     const forwarded = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-    return host === forwarded || host === new URL(request.url).host || host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com");
+    return host === forwarded || host === new URL(request.url).host;
   } catch {
     return false;
   }
