@@ -5,7 +5,12 @@ import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 
-export default defineConfig(({ command }) => ({
+const nitroBuildPlugins = nitro({ defaultPreset: "cloudflare-module" }).map((plugin) => ({
+  ...plugin,
+  apply: "build" as const,
+}));
+
+export default defineConfig({
   plugins: [
     tailwindcss(),
     tsconfigPaths({ projects: ["./tsconfig.json"] }),
@@ -16,7 +21,7 @@ export default defineConfig(({ command }) => ({
       },
       server: { entry: "server" },
     }),
-    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module" })] : []),
+    ...nitroBuildPlugins,
     react(),
   ],
   css: { transformer: "lightningcss" },
@@ -42,4 +47,4 @@ export default defineConfig(({ command }) => ({
     ignoreOutdatedRequests: true,
   },
   server: { host: "::", port: 8080 },
-}));
+});
