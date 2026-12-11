@@ -5,7 +5,7 @@ import { requestWalkingRoute } from "@/lib/routing.functions";
 import { createFileRoute, ClientOnly } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bookmark, Building2, Check, CheckCircle2, CircleAlert, ThumbsUp, Trophy, Footprints, Layers, LocateFixed, Lock, LogOut, Moon, Navigation, Pencil, Plus, ShieldCheck, Star, Sun, Trash2, X } from "lucide-react";
-import { haversine, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
+import { fetchWalkingRoute, haversine, formatDistance, formatDuration, type WalkingRoute } from "@/lib/routing";
 import { CATEGORIES, categoryById, type CampusLocation, type CategoryId, type LocationInput } from "@/lib/locations";
 import { locationsQueryOptions, useLocations } from "@/lib/locations-store";
 import { timeAgo, useCommunity, type PaperStatus } from "@/lib/community-store";
@@ -83,12 +83,16 @@ function Index() {
     setRouting(true);
     setGpsError(null);
     setRoute(null);
-    const from = await locate();
+    const from = (await locate()) ?? user;
     if (!from) { setRouting(false); return; }
+    setGpsError(null);
     try {
-      const result = await getWalkingRoute({ data: { from, to: loc.coordinates } });
-      if (!result.route) { setGpsError(t.noRoute); return; }
-      setRoute({ ...result.route, to: loc.name }); setActiveId(null);
+      // Ask the routing service straight from the phone first; the app's server is only a backup.
+      let found: WalkingRoute | null = null;
+      try { found = await fetchWalkingRoute(from, loc.coordinates); }
+      catch { found = (await getWalkingRoute({ data: { from, to: loc.coordinates } })).route; }
+      if (!found) { setGpsError(t.noRoute); return; }
+      setRoute({ ...found, to: loc.name }); setActiveId(null);
     } catch { setGpsError(t.noRoute); }
     finally { setRouting(false); }
   };
