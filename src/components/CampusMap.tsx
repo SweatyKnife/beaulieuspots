@@ -110,9 +110,12 @@ export default function CampusMap({ locations, selectedId, onSelect, onMapClick,
     if (user) L.marker(user, { interactive: false, icon: L.divIcon({ className: "", html: '<div class="cs-user"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(g);
   }, [user]);
 
+  const userRef = useRef(user);
+  userRef.current = user;
   useEffect(() => {
-    if (recenterKey && user && map.current) map.current.flyTo(user, 18, { duration: 0.6 });
-  }, [recenterKey, user]);
+    const u = userRef.current;
+    if (recenterKey && u && map.current) map.current.flyTo(u, 18, { duration: 0.6 });
+  }, [recenterKey]);
 
   useEffect(() => {
     const g = routeLayer.current;

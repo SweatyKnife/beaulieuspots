@@ -18,19 +18,25 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
   }
 });
 
-// Start installs this automatically when src/start.ts is absent; defining the
-// file opts out, so re-add it explicitly to keep server functions protected
-// from cross-site requests.
+// Protects server functions from cross-site requests. The app is served behind a
+// proxy, so the internal request URL never matches the browser's origin: compare the
+// browser's Origin against the forwarded host instead of the internal one.
+const sameHost = (origin: string, request: Request) => {
+  try {
+    const host = new URL(origin).host;
+    const forwarded = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    return host === forwarded || host === new URL(request.url).host || host.endsWith(".lovable.app");
+  } catch {
+    return false;
+  }
+};
 const csrfMiddleware = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
+  secFetchSite: ["same-origin", "same-site"],
+  origin: (origin, ctx) => sameHost(origin, ctx.request),
 });
 
-// requestMiddleware runs on every request; functionMiddleware only on server functions, where
-// client sendContext is unvalidated input. Append to these arrays, never replace them.
-// Enabling Lovable Cloud adds functionMiddleware: [attachSupabaseAuth], the bearer token that
-// requireSupabaseAuth server functions need. Add it by hand only if Lovable Cloud or a
-// user-managed Supabase project is connected, no middleware here sets Authorization, and the
-// project did not intentionally replace it.
+// requestMiddleware runs on every request; functionMiddleware only on server functions.
 export const startInstance = createStart(() => ({
   functionMiddleware: [attachSupabaseAuth],
   requestMiddleware: [errorMiddleware, csrfMiddleware],

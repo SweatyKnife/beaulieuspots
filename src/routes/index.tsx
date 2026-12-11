@@ -171,7 +171,7 @@ function Index() {
       )}
 
       <button
-        onClick={async () => { const position = await locate(); if (position) setRecenterKey((k) => k + 1); }}
+        onClick={async () => { if (user) setRecenterKey((k) => k + 1); const position = await locate(); if (position) setRecenterKey((k) => k + 1); }}
         aria-label="Center on my location"
         className={`glass absolute bottom-6 right-4 z-[500] grid h-12 w-12 place-items-center rounded-full transition active:scale-90 ${editor ? "pointer-events-none opacity-0" : ""}`}
       >
